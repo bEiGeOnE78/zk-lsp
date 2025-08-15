@@ -1,0 +1,347 @@
+#+TITLE: zk-lsp User Guide
+#+AUTHOR: zk-emacs
+#+DATE: [2025-01-25]
+#+OPTIONS: toc:t num:2
+#+STARTUP: overview
+
+* Introduction
+
+This guide explains how to use zk (zettelkasten) with Emacs via the Language Server Protocol (LSP). The ~zk-lsp.el~ package provides seamless integration between Emacs and zk's built-in LSP server, enabling powerful zettelkasten workflows within your favorite editor.
+
+* Prerequisites
+
+** Software Requirements
+
+- Emacs 30.1 or later
+- zk command-line tool (https://github.com/zk-org/zk)
+- lsp-mode package
+
+** Installation Verification
+
+Verify that zk is installed and accessible:
+
+#+BEGIN_SRC bash
+zk --version
+#+END_SRC
+
+Check that the LSP server is available:
+
+#+BEGIN_SRC bash
+zk lsp --help
+#+END_SRC
+
+* Setup
+
+** Package Installation
+
+Add ~zk-lsp.el~ to your Emacs configuration. If using ~use-package~:
+
+#+BEGIN_SRC elisp
+(use-package zk-lsp
+  :load-path "/path/to/zk-lsp.el"
+  :after lsp-mode
+  :hook (markdown-mode . lsp-deferred)
+  :config
+  (setq zk-auto-index-after-save t
+        zk-completion-use-fido t))
+#+END_SRC
+
+** Notebook Initialization
+
+Initialize a new zk notebook:
+
+#+BEGIN_SRC bash
+mkdir my-notes
+cd my-notes
+zk init
+#+END_SRC
+
+This creates a ~.zk~ directory with configuration files that the LSP server will automatically detect.
+
+* Core Features
+
+** Language Server Protocol Integration
+
+When you open a Markdown file in a zk notebook, the LSP client automatically starts and provides:
+
+- *Completion*: Auto-complete note links and tags as you type
+- *Hover*: Preview note content when hovering over links
+- *Navigation*: Jump to linked notes with ~M-.~ (go to definition)
+- *References*: Find all notes linking to the current note with ~M-?~
+- *Diagnostics*: Highlight dead links and provide helpful warnings
+
+** Link Completion
+
+Start typing wiki-links or markdown links to get intelligent completion:
+
+- ~[[~ - Start wiki-link completion
+- ~]((~ - Start markdown link completion  
+- ~#~ - Complete hashtags (if enabled in config)
+- ~:~ - Complete colon tags (if enabled in config)
+
+** Key Bindings
+
+All zk commands are accessible via the ~C-c l z~ prefix:
+
+| Key Binding | Command      | Description                    |
+|-------------|--------------|--------------------------------|
+| ~C-c l z i~ | ~zk-index~   | Re-index the notebook         |
+| ~C-c l z n~ | ~zk-new~     | Create a new note             |
+| ~C-c l z l~ | ~zk-list~    | List and open notes           |
+| ~C-c l z t~ | ~zk-tag-list~| Browse tags                   |
+| ~C-c l z k~ | ~zk-link~    | Insert link to existing note |
+
+* Commands Reference
+
+** zk-index (~C-c l z i~)
+
+Re-indexes the current notebook to update the internal database.
+
+- *No prefix*: Standard indexing
+- *C-u*: Force re-indexing even if up-to-date  
+- *C-u C-u*: Enable verbose output
+
+Example usage:
+- After adding many new notes
+- When links seem outdated
+- After changing note titles or tags
+
+** zk-new (~C-c l z n~)
+
+Creates a new note with interactive prompts.
+
+Prompts for:
+- Note title (required)
+- Content (optional)
+- Template (optional)
+- Group/directory (optional)
+
+The new note is automatically opened in Emacs after creation.
+
+** zk-list (~C-c l z l~)
+
+Lists notes in the current notebook with optional filtering.
+
+Features:
+- Search by content using full-text search
+- Completion-based selection using built-in completion
+- Shows note title, path, and preview
+- Automatically opens selected note
+
+Usage:
+1. ~C-c l z l~ - List all notes
+2. ~C-c l z l~ with search term - Filter notes by content
+
+** zk-tag-list (~C-c l z t~)
+
+Browse all tags in the notebook.
+
+Features:
+- Shows tag names with note counts
+- Completion-based selection
+- Sorted by frequency or alphabetically
+
+** zk-link (~C-c l z k~)
+
+Insert a formatted link to another note at the current cursor position.
+
+Process:
+1. Lists all available notes
+2. Select target note via completion
+3. Inserts properly formatted link at point
+4. Respects notebook's link format configuration
+
+* Workflows
+
+** Daily Note-taking
+
+1. Start with ~C-c l z n~ to create today's note
+2. Use completion to link to related notes as you type
+3. Add tags with ~#~ completion
+4. Save file (auto-indexes if enabled)
+
+** Note Discovery
+
+1. Use ~C-c l z l~ to browse existing notes
+2. Search for specific topics or keywords  
+3. Follow links using ~M-.~ to jump between notes
+4. Use ~M-?~ to find notes that reference the current note
+
+** Link Management
+
+1. Use hover to preview linked content without opening files
+2. Diagnostics highlight broken links automatically
+3. Use ~C-c l z k~ to create new links between notes
+4. Navigate backward links to understand note relationships
+
+* Configuration
+
+** Customization Variables
+
+#+BEGIN_SRC elisp
+;; Automatically index notebook after saving notes
+(setq zk-auto-index-after-save t)
+
+;; Use fido-mode for completion when available
+(setq zk-completion-use-fido t)
+
+;; Custom zk server command (if needed)
+(setq zk-lsp-server-command '("zk" "lsp" "--log" "/tmp/zk.log"))
+#+END_SRC
+
+** LSP Configuration
+
+Customize LSP behavior for zk:
+
+#+BEGIN_SRC elisp
+(with-eval-after-load 'lsp-mode
+  ;; Enable completion
+  (setq lsp-completion-enable t)
+  
+  ;; Show hover information
+  (setq lsp-eldoc-enable-hover t)
+  
+  ;; Enable diagnostics
+  (setq lsp-diagnostics-provider :auto))
+#+END_SRC
+
+** Notebook Configuration  
+
+Configure zk behavior via ~.zk/config.toml~:
+
+#+BEGIN_SRC toml
+[lsp]
+
+[lsp.diagnostics]
+# Show note titles as hints when hovering over wiki-links
+wiki-title = "hint"
+# Highlight dead links as errors
+dead-link = "error"
+
+[lsp.completion]
+# Customize completion display
+note-label = "{{title-or-path}}"
+note-detail = "{{filename-stem}}"
+#+END_SRC
+
+* Troubleshooting
+
+** LSP Server Not Starting
+
+1. Check that ~zk~ is in PATH: ~which zk~
+2. Verify notebook has ~.zk~ directory: ~ls -la .zk~
+3. Test LSP server manually: ~zk lsp~ (should wait for input)
+4. Check Emacs messages buffer for errors
+
+** Completion Not Working
+
+1. Ensure ~lsp-mode~ is active: ~M-x lsp-describe-session~
+2. Check completion is enabled: ~lsp-completion-enable~
+3. Verify trigger characters are working: ~[[~ or ~#~
+4. Restart LSP server: ~M-x lsp-workspace-restart~
+
+** Performance Issues
+
+For large notebooks (1000+ notes):
+
+1. Enable async indexing (enabled by default)
+2. Use selective field queries in custom functions
+3. Consider splitting large notebooks
+4. Monitor LSP server resource usage
+
+** Common Error Messages
+
+- *"Not in a zk notebook"*: Navigate to a directory containing ~.zk~
+- *"LSP server failed to start"*: Check zk installation and PATH
+- *"Command failed"*: Check notebook integrity with ~zk index~
+
+* Advanced Usage
+
+** Custom Functions
+
+Create custom workflows by combining zk commands:
+
+#+BEGIN_SRC elisp
+(defun my-daily-note ()
+  "Create or open today's daily note."
+  (interactive)
+  (let ((today (format-time-string "%Y-%m-%d")))
+    (zk-new (concat "Daily: " today) 
+            nil "daily" "journal")))
+#+END_SRC
+
+** Integration with Other Packages
+
+*** org-mode Integration
+
+#+BEGIN_SRC elisp
+(defun zk-to-org-link ()
+  "Convert zk link at point to org-mode link."
+  (interactive)
+  ;; Custom implementation
+  )
+#+END_SRC
+
+*** Company Completion
+
+#+BEGIN_SRC elisp
+(with-eval-after-load 'company
+  (add-to-list 'company-backends 'company-capf))
+#+END_SRC
+
+* Tips and Best Practices
+
+** Note Organization
+
+- Use consistent tagging schemes
+- Leverage directory structure for grouping
+- Keep note titles descriptive but concise
+- Use templates for consistent formatting
+
+** Link Strategy
+
+- Link liberally while writing
+- Use meaningful link text, not just titles
+- Regularly review and update links
+- Use backlinks to discover connections
+
+** Performance Optimization
+
+- Index regularly but not excessively  
+- Use specific search terms in ~zk-list~
+- Close unused notebook buffers
+- Monitor LSP server resource usage
+
+** Backup and Version Control
+
+- Version control your notebook with git
+- Backup ~.zk~ configuration directory
+- Consider automated backup strategies
+- Test restore procedures regularly
+
+* Getting Help
+
+** Resources
+
+- zk documentation: https://github.com/zk-org/zk/tree/main/docs
+- LSP specification: https://microsoft.github.io/language-server-protocol/
+- lsp-mode documentation: https://emacs-lsp.github.io/lsp-mode/
+
+** Debugging
+
+Enable debug logging:
+
+#+BEGIN_SRC elisp
+;; Enable LSP debug logging
+(setq lsp-log-io t)
+
+;; Start zk LSP server with logging
+(setq zk-lsp-server-command '("zk" "lsp" "--log" "/tmp/zk-lsp.log"))
+#+END_SRC
+
+** Community
+
+- Report issues to the zk project
+- Contribute improvements to zk-lsp.el  
+- Share workflows and configurations
+- Help other users in forums and communities

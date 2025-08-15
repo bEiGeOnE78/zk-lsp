@@ -1,0 +1,721 @@
+#+TITLE: zk-lsp.el Code Documentation
+#+AUTHOR: zk-emacs  
+#+DATE: [2025-01-25]
+#+OPTIONS: toc:t num:3
+#+STARTUP: overview
+
+* Introduction
+
+This document provides a comprehensive, line-by-line explanation of the ~zk-lsp.el~ code for developers new to Emacs Lisp. It covers all Elisp syntax, patterns, and concepts used in the implementation.
+
+* Elisp Fundamentals Used
+
+Before diving into the code, let's understand the key Elisp concepts used in this package:
+
+** Basic Syntax
+
+*** Lists and S-expressions
+Elisp uses parentheses to group expressions. Everything is either an atom (symbol, number, string) or a list:
+
+#+BEGIN_SRC elisp
+;; Atoms
+symbol
+42
+"string"
+
+;; Lists (function calls)
+(function-name arg1 arg2)
+(setq variable-name value)
+#+END_SRC
+
+*** Comments
+Lines starting with ~;~ are comments. More semicolons indicate different comment levels:
+
+#+BEGIN_SRC elisp
+;; Top-level comment (used for major sections)
+; Inline comment (used at end of lines)
+;;; File-level comment (used for major divisions)
+#+END_SRC
+
+** Variable Management
+
+*** defcustom
+Defines user-customizable variables with type checking and documentation:
+
+#+BEGIN_SRC elisp
+(defcustom variable-name default-value
+  "Documentation string."
+  :type 'expected-type
+  :group 'customization-group)
+#+END_SRC
+
+*** defvar vs setq
+- ~defvar~: Define a variable that won't override existing values
+- ~setq~: Set variable values (always overwrites)
+
+** Function Definition
+
+*** defun
+Defines functions with parameters and optional documentation:
+
+#+BEGIN_SRC elisp
+(defun function-name (required-param &optional optional-param)
+  "Documentation string describing what the function does."
+  (function-body))
+#+END_SRC
+
+*** interactive
+Makes functions callable via ~M-x~ or keybindings:
+
+#+BEGIN_SRC elisp
+(defun my-command (arg)
+  "An interactive command."
+  (interactive "sPrompt for string: ")
+  (message "You entered: %s" arg))
+#+END_SRC
+
+** Control Flow
+
+*** when and unless
+Conditional execution without else clauses:
+
+#+BEGIN_SRC elisp
+(when condition
+  (do-something))
+
+(unless condition  
+  (do-something-else))
+#+END_SRC
+
+*** let and let*
+Create local variable bindings:
+
+#+BEGIN_SRC elisp
+;; let: all bindings evaluated simultaneously
+(let ((var1 value1)
+      (var2 value2))
+  (body))
+
+;; let*: bindings evaluated sequentially
+(let* ((var1 value1)
+       (var2 (function-of var1)))
+  (body))
+#+END_SRC
+
+** Advanced Concepts
+
+*** Hooks
+Lists of functions that are called at specific times:
+
+#+BEGIN_SRC elisp
+;; Add function to a hook
+(add-hook 'mode-hook #'function-name)
+
+;; Local hooks (only for current buffer)
+(add-hook 'hook-name #'function-name nil t)
+#+END_SRC
+
+*** Keymaps
+Data structures defining key bindings:
+
+#+BEGIN_SRC elisp
+;; Create a new keymap
+(defvar my-map (make-sparse-keymap))
+
+;; Define keys in the map
+(define-key my-map (kbd "C-c x") #'my-function)
+#+END_SRC
+
+*** Lambda Functions
+Anonymous functions for callback and temporary use:
+
+#+BEGIN_SRC elisp
+;; Lambda function  
+(lambda (arg1 arg2)
+  (function-body))
+
+;; Often used with callbacks
+(some-async-function #'callback-function
+  (lambda (result)
+    (process-result result)))
+#+END_SRC
+
+* File Header Analysis
+
+Let's examine the file header section by section:
+
+** Package Declaration
+
+#+BEGIN_SRC elisp
+;;; zk-lsp.el --- Emacs integration for zk via Language Server Protocol -*- lexical-binding: t; -*-
+#+END_SRC
+
+*Line-by-line explanation*:
+
+- ~;;; zk-lsp.el~: Standard Elisp file header format with three semicolons
+- ~--- Description~: Brief package description after three dashes
+- ~-*- lexical-binding: t; -*-~: File-local variable setting
+  - Enables lexical binding (modern Elisp scoping rules)
+  - Variables are scoped to their definition context
+  - Improves performance and prevents variable name conflicts
+
+** Package Metadata
+
+#+BEGIN_SRC elisp
+;; Copyright (C) 2025
+
+;; Author: zk-emacs
+;; Version: 1.0.0
+;; Package-Requires: ((emacs "30.1") (lsp-mode "8.0.0"))
+;; Keywords: zettelkasten, notes, markdown, lsp
+;; URL: https://github.com/zk-org/zk
+#+END_SRC
+
+*Explanation*:
+
+- ~Package-Requires~: Declares dependencies with minimum versions
+  - Package managers use this for automatic dependency resolution
+  - ~(emacs "30.1")~: Requires Emacs 30.1 or later  
+  - ~(lsp-mode "8.0.0")~: Requires lsp-mode 8.0.0 or later
+- ~Keywords~: Help categorize the package for discovery
+- ~URL~: Points to project homepage/repository
+
+** Copyright and Commentary
+
+#+BEGIN_SRC elisp  
+;; This file is not part of GNU Emacs.
+
+;;; Commentary:
+
+;; This package provides Emacs integration for zk (https://github.com/zk-org/zk)
+;; via the Language Server Protocol...
+#+END_SRC
+
+*Purpose*:
+- Legal disclaimer about GNU Emacs inclusion
+- ~Commentary~ section explains what the package does
+- Used by package managers to generate descriptions
+
+* Code Structure Analysis
+
+** Library Dependencies
+
+#+BEGIN_SRC elisp
+;;; Code:
+
+(require 'lsp-mode)
+(require 'project)
+#+END_SRC
+
+*Explanation*:
+
+- ~;;; Code:~: Marks beginning of actual code (convention)
+- ~require~: Load and make available other Elisp libraries
+  - ~lsp-mode~: Language Server Protocol client functionality
+  - ~project~: Emacs built-in project management functions
+- Dependencies must be loaded before using their functions
+
+** Customization Group
+
+#+BEGIN_SRC elisp
+(defgroup zk nil
+  "Integration with zk zettelkasten via LSP."
+  :group 'tools
+  :prefix "zk-")
+#+END_SRC
+
+*Line-by-line*:
+
+- ~defgroup~: Creates customization group for user settings
+- ~zk~: Group name (symbol, not string)  
+- ~nil~: No parent members (usually nil for new groups)
+- ~"Integration..."~: Group description shown in customize interface
+- ~:group 'tools~: Parent group (places under "Tools" in customize)
+- ~:prefix "zk-"~: Suggests variable naming convention
+
+** Custom Variables
+
+#+BEGIN_SRC elisp
+(defcustom zk-lsp-server-command '("zk" "lsp")
+  "Command to start the zk LSP server."
+  :type '(repeat string)
+  :group 'zk)
+#+END_SRC
+
+*Detailed breakdown*:
+
+- ~defcustom~: Define user-customizable variable with type checking
+- ~zk-lsp-server-command~: Variable name (follows ~zk-~ prefix convention)
+- ~'("zk" "lsp")~: Default value (quoted list of strings)
+  - Quote prevents evaluation, creates literal list
+  - Each string is a command-line argument
+- ~"Command to start..."~: Documentation string (mandatory for defcustom)
+- ~:type '(repeat string)~: Type specification for validation
+  - ~repeat~: List of multiple items  
+  - ~string~: Each item must be a string
+  - Customize interface uses this for input validation
+- ~:group 'zk~: Associates with our customization group
+
+#+BEGIN_SRC elisp
+(defcustom zk-auto-index-after-save t
+  "Whether to automatically index the notebook after saving notes."
+  :type 'boolean
+  :group 'zk)
+#+END_SRC
+
+*Additional concepts*:
+
+- Boolean variables use ~:type 'boolean~ 
+- Default value ~t~ means "true" (nil would be "false")
+- Used to control automatic behavior
+
+* LSP Client Registration
+
+This is the most complex part of the code. Let's break it down carefully:
+
+** Utility Functions
+
+#+BEGIN_SRC elisp
+(defun zk-lsp--notebook-root ()
+  "Find the notebook root directory by looking for .zk directory."
+  (when-let ((project-root (or (project-current)
+                               (locate-dominating-file default-directory ".zk"))))
+    (if (project-current)
+        (project-root project-root)
+      project-root)))
+#+END_SRC
+
+*Complex concepts explained*:
+
+- ~defun~: Define a new function
+- ~zk-lsp--notebook-root~: Function name with double-dash (internal function convention)
+- No parameters: ~()~ means function takes no arguments
+- ~when-let~: Conditional binding macro
+  - Binds variable ~project-root~ to a value
+  - Executes body only if binding is non-nil (truthy)
+- ~or~: Returns first non-nil value
+  - ~(project-current)~: Get current project (may be nil)  
+  - ~(locate-dominating-file ...)~: Search up directory tree for ".zk"
+- ~if~: Conditional expression
+  - Test: ~(project-current)~
+  - True branch: ~(project-root project-root)~  
+  - False branch: ~project-root~ (the bound variable)
+
+*Logic flow*:
+1. Try to find project or .zk directory
+2. If found, bind result to ~project-root~
+3. If we have a project, get its root directory  
+4. Otherwise, use the .zk directory we found
+5. Return nil if nothing found
+
+#+BEGIN_SRC elisp
+(defun zk-lsp--server-present-p ()
+  "Check if zk command is available in PATH."
+  (executable-find "zk"))
+#+END_SRC
+
+*Simple function*:
+- ~executable-find~: Built-in function to find executables in PATH
+- Returns full path to executable or nil if not found
+- Used to verify zk is installed before starting server
+
+** LSP Client Configuration
+
+#+BEGIN_SRC elisp
+(lsp-register-client
+ (make-lsp-client
+  :new-connection (lsp-stdio-connection
+                   (lambda () zk-lsp-server-command)
+                   (lambda () (zk-lsp--server-present-p)))
+  :activation-fn (lambda (filename &optional _)
+                   (and (or (derived-mode-p 'markdown-mode)
+                           (derived-mode-p 'gfm-mode)
+                           (string-match-p "\\.md\\'" filename))
+                        (zk-lsp--notebook-root)))
+  :server-id 'zk-lsp
+  :priority 1))
+#+END_SRC
+
+*Complex structure breakdown*:
+
+- ~lsp-register-client~: Register new LSP client with lsp-mode
+- ~make-lsp-client~: Constructor function that creates client configuration
+- Keyword arguments (starting with ~:~) specify client properties
+
+*Connection setup*:
+- ~:new-connection~: How to start the LSP server
+- ~lsp-stdio-connection~: Standard input/output communication
+  - First argument: Function returning command to execute
+    - ~(lambda () zk-lsp-server-command)~: Anonymous function
+    - Returns our custom command list
+  - Second argument: Function to test if server is available
+    - ~(lambda () (zk-lsp--server-present-p))~: Test function
+
+*Activation logic*:
+- ~:activation-fn~: Function determining when to start this LSP client
+- ~(lambda (filename &optional _)~: Anonymous function with filename parameter
+  - ~&optional _~: Optional second parameter we ignore (underscore convention)
+- ~and~: Logical AND (all conditions must be true)
+  - File type check: ~(or ...)~
+    - ~derived-mode-p~: Check if current mode derives from specified mode
+    - ~string-match-p~: Check if filename matches pattern
+    - ~"\\.md\\'"~: Regular expression for .md extension
+      - ~\\.~: Literal dot (escaped)  
+      - ~\\'~: End of string anchor
+  - Notebook check: ~(zk-lsp--notebook-root)~
+    - Must be in a directory with .zk folder
+
+*Additional properties*:
+- ~:server-id 'zk-lsp~: Unique identifier for this client
+- ~:priority 1~: Priority when multiple clients could handle same file
+
+* Interactive Command Functions
+
+The interactive functions are the main user interface. Let's examine each one:
+
+** Utility Functions
+
+#+BEGIN_SRC elisp
+(defun zk-lsp--ensure-server ()
+  "Ensure LSP server is running for current buffer."
+  (unless (lsp-workspaces)
+    (lsp-deferred)))
+#+END_SRC
+
+*Concepts*:
+- ~unless~: Execute body only if condition is false
+- ~lsp-workspaces~: Returns list of active LSP workspaces (nil if none)
+- ~lsp-deferred~: Start LSP client in deferred mode (lazy loading)
+
+*Purpose*: Make sure LSP server is running before executing commands
+
+#+BEGIN_SRC elisp
+(defun zk-lsp--current-notebook ()
+  "Get the current notebook path."
+  (or (zk-lsp--notebook-root)
+      (error "Not in a zk notebook (no .zk directory found)")))
+#+END_SRC
+
+*Error handling pattern*:
+- ~or~: Return first non-nil value
+- If ~zk-lsp--notebook-root~ returns nil, execute ~error~
+- ~error~: Signal an error with message (stops execution)
+
+** Command Execution Helpers
+
+#+BEGIN_SRC elisp
+(defun zk-lsp--execute-command (command &optional args)
+  "Execute a zk LSP command with ARGS."
+  (zk-lsp--ensure-server)
+  (let ((notebook-path (zk-lsp--current-notebook)))
+    (lsp-request "workspace/executeCommand"
+                 `(:command ,command
+                   :arguments ,(vconcat (list notebook-path) args)))))
+#+END_SRC
+
+*Advanced concepts*:
+
+- ~&optional args~: Optional parameter (defaults to nil)
+- ~let~: Create local variable binding
+- ~lsp-request~: Synchronous LSP request (blocks until response)
+- Backtick syntax: ~`(...)~ creates template with substitutions
+  - ~,variable~: Insert variable value  
+  - ~,expression~: Insert expression result
+- ~vconcat~: Concatenate sequences into vector
+  - LSP expects arguments as vector/array
+  - ~(list notebook-path)~: Create list with notebook path
+  - Concatenate with optional args
+
+#+BEGIN_SRC elisp
+(defun zk-lsp--execute-command-async (command callback &optional args)
+  "Execute a zk LSP command asynchronously with CALLBACK."
+  (zk-lsp--ensure-server)
+  (let ((notebook-path (zk-lsp--current-notebook)))
+    (lsp-request-async "workspace/executeCommand"
+                       `(:command ,command
+                         :arguments ,(vconcat (list notebook-path) args))
+                       callback)))
+#+END_SRC
+
+*Async pattern*:
+- ~lsp-request-async~: Non-blocking LSP request
+- ~callback~: Function called when request completes
+- Used for potentially slow operations
+
+** Interactive Commands
+
+#+BEGIN_SRC elisp
+;;;###autoload
+(defun zk-index (&optional force verbose)
+  "Index the current notebook.
+With prefix arg FORCE, force reindexing even if up-to-date.
+With double prefix arg, enable VERBOSE output."
+  (interactive "P")
+  (let ((force-val (if force t nil))
+        (verbose-val (if (equal force '(16)) t nil)))
+    (zk-lsp--execute-command-async
+     "zk.index"
+     (lambda (result)
+       (message "Notebook indexed: %s notes processed"
+                (or (plist-get result :count) "unknown")))
+     (list (list :force force-val :verbose verbose-val)))))
+#+END_SRC
+
+*Detailed analysis*:
+
+- ~;;;###autoload~: Autoload cookie (package managers generate autoloads)
+- ~&optional force verbose~: Optional parameters
+- ~(interactive "P")~: Interactive specification
+  - ~"P"~: Raw prefix argument (C-u gives different values)
+- ~let~: Local variable bindings for parameter processing
+- Prefix argument handling:
+  - ~(if force t nil)~: Convert any prefix to boolean  
+  - ~(equal force '(16))~: Check for C-u C-u (numeric value 16)
+- Async execution with callback:
+  - ~(lambda (result)~: Anonymous callback function
+  - ~message~: Display message in echo area
+  - ~plist-get~: Extract value from property list
+  - ~or~: Fallback to "unknown" if count not available
+
+#+BEGIN_SRC elisp
+;;;###autoload  
+(defun zk-new (title &optional content template group)
+  "Create a new note with TITLE.
+Optionally specify CONTENT, TEMPLATE, and GROUP."
+  (interactive "sNote title: ")
+  (let ((args (list :title title)))
+    (when content (plist-put args :content content))
+    (when template (plist-put args :template template))
+    (when group (plist-put args :group group))
+    (plist-put args :edit t)
+    
+    (zk-lsp--execute-command-async
+     "zk.new"
+     (lambda (result)
+       (let ((path (plist-get result :path)))
+         (when path
+           (find-file path)
+           (message "Created note: %s" (file-name-nondirectory path)))))
+     (list args))))
+#+END_SRC
+
+*New concepts*:
+
+- ~(interactive "sNote title: ")~: Interactive specification with prompt
+  - ~"s"~: Read string from minibuffer
+  - ~"Note title: "~: Prompt text
+- Property list construction:
+  - ~(list :title title)~: Create initial plist
+  - ~plist-put~: Add key-value pairs to plist
+- Callback processing:  
+  - ~find-file~: Open file in Emacs buffer
+  - ~file-name-nondirectory~: Get filename without path
+
+** Completion Integration
+
+#+BEGIN_SRC elisp
+(defun zk-lsp--select-note-completion (notes)
+  "Use completion to select from NOTES."
+  (let* ((candidates (mapcar (lambda (note)
+                              (let ((title (plist-get note :title))
+                                    (path (plist-get note :path)))
+                                (cons (if (string-empty-p title)
+                                          path
+                                        (format "%s (%s)" title path))
+                                      note)))
+                            notes))
+         (choice (completing-read "Select note: " candidates nil t)))
+    (cdr (assoc choice candidates))))
+#+END_SRC
+
+*Complex data transformation*:
+
+- ~let*~: Sequential variable bindings
+- ~mapcar~: Apply function to each element of list
+  - ~(lambda (note)~: Function to transform each note
+  - Create cons cell: ~(display-string . note-object)~
+- ~cons~: Create pair (used for completion candidates)
+- String handling:
+  - ~string-empty-p~: Check if string is empty
+  - ~format~: String formatting (like printf)
+- Completion system:
+  - ~completing-read~: Built-in completion interface
+  - ~nil t~: Allow only listed candidates, require match
+- Result extraction:
+  - ~assoc~: Find association by key
+  - ~cdr~: Get second part of cons cell (the note object)
+
+* Keymap and Mode Integration
+
+** Keymap Creation
+
+#+BEGIN_SRC elisp
+(defvar zk-lsp-command-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "i") #'zk-index)
+    (define-key map (kbd "n") #'zk-new) 
+    (define-key map (kbd "l") #'zk-list)
+    (define-key map (kbd "t") #'zk-tag-list)
+    (define-key map (kbd "k") #'zk-link)
+    map)
+  "Keymap for zk LSP commands.")
+#+END_SRC
+
+*Keymap concepts*:
+
+- ~defvar~: Define variable (won't override if already set)
+- ~make-sparse-keymap~: Create empty keymap (efficient for few bindings)
+- ~define-key~: Bind key to command in keymap
+  - ~(kbd "i")~: Convert string to key sequence
+  - ~#'function-name~: Function object (sharp-quote)
+- Returns ~map~ as the variable value
+
+** Buffer Setup
+
+#+BEGIN_SRC elisp
+(defun zk-lsp--setup-keybindings ()
+  "Set up keybindings for zk LSP commands."
+  (when (derived-mode-p 'markdown-mode 'gfm-mode)
+    (local-set-key (kbd "C-c l z") zk-lsp-command-map)))
+#+END_SRC
+
+*Key concepts*:
+
+- ~local-set-key~: Set key binding only in current buffer
+- ~(kbd "C-c l z")~: Convert key string to internal representation
+  - ~C-c~: Control-c
+  - ~l z~: Literal l followed by z
+- Binds prefix key to our command map (creates submenu)
+
+** Hook Integration
+
+#+BEGIN_SRC elisp
+(defun zk-lsp--setup-buffer ()
+  "Set up current buffer for zk LSP integration."
+  (when (zk-lsp--buffer-in-notebook-p)
+    (zk-lsp--setup-keybindings)
+    (when zk-auto-index-after-save
+      (add-hook 'after-save-hook #'zk-lsp--maybe-index nil t))))
+#+END_SRC
+
+*Hook management*:
+
+- ~add-hook~: Add function to hook list
+- ~after-save-hook~: Hook run after saving files
+- ~nil t~: Arguments to add-hook
+  - ~nil~: Don't append (add at beginning)
+  - ~t~: Make hook local to current buffer
+
+** Automatic Setup
+
+#+BEGIN_SRC elisp
+;;;###autoload
+(eval-after-load 'lsp-mode
+  '(progn
+     (add-hook 'markdown-mode-hook #'zk-lsp--setup-buffer)
+     (add-hook 'gfm-mode-hook #'zk-lsp--setup-buffer)))
+#+END_SRC
+
+*Initialization pattern*:
+
+- ~eval-after-load~: Execute code after library is loaded
+- ~'lsp-mode~: Target library (quoted symbol)
+- ~'(progn ...)~: Quoted form (prevents immediate evaluation)
+- ~progn~: Execute multiple expressions sequentially
+- Adds our setup function to mode hooks
+
+* File Footer
+
+#+BEGIN_SRC elisp
+(provide 'zk-lsp)
+
+;;; zk-lsp.el ends here  
+#+END_SRC
+
+*Standard conventions*:
+
+- ~provide~: Register this file as providing feature ~zk-lsp~
+  - Other files can ~(require 'zk-lsp)~ to load this
+- File ending comment: Standard convention for Elisp files
+
+* Advanced Patterns Used
+
+** Error Handling
+
+Throughout the code, we use several error handling patterns:
+
+1. *Graceful defaults*: ~(or value default)~
+2. *Explicit errors*: ~(error "message")~  
+3. *Conditional execution*: ~when~, ~unless~
+4. *Validation*: Check preconditions before proceeding
+
+** Async Programming
+
+The code uses callbacks for async operations:
+
+#+BEGIN_SRC elisp
+;; Async pattern
+(async-function args
+  (lambda (result)          ; Success callback
+    (process-result result))
+  (lambda (error)           ; Error callback  
+    (handle-error error)))
+#+END_SRC
+
+** Property Lists
+
+Property lists (plists) are used extensively for structured data:
+
+#+BEGIN_SRC elisp
+;; Create plist
+(list :key1 value1 :key2 value2)
+
+;; Access values
+(plist-get plist :key1)
+
+;; Modify plist  
+(plist-put plist :key3 value3)
+#+END_SRC
+
+** Completion Framework Integration
+
+The code integrates with Emacs' built-in completion system:
+
+#+BEGIN_SRC elisp
+;; Completion candidates: list of strings or (display . value) pairs
+(completing-read "Prompt: " candidates nil require-match)
+#+END_SRC
+
+* Common Elisp Conventions Used
+
+** Naming Conventions
+
+- Public functions: ~zk-function-name~
+- Internal functions: ~zk-lsp--internal-function~ (double dash)
+- Variables: ~zk-variable-name~
+- Constants: ~zk-CONSTANT-NAME~
+
+** Documentation
+
+- All public functions have docstrings
+- Interactive commands explain their behavior
+- Comments explain complex logic
+
+** Code Organization
+
+- File header with metadata
+- Dependency loading
+- Customization variables
+- Core functions
+- Interactive commands  
+- Mode integration
+- File footer
+
+** Performance Considerations
+
+- Lazy loading with ~eval-after-load~
+- Async operations for slow commands
+- Local hooks to avoid global impact
+- Efficient data structures (sparse keymaps)
+
+This comprehensive guide covers every significant pattern and concept used in the zk-lsp.el implementation, providing a complete reference for understanding and extending the code.

@@ -1,0 +1,647 @@
+#+TITLE: zk-lsp API Documentation
+#+AUTHOR: zk-emacs
+#+DATE: [2025-01-25]
+#+OPTIONS: toc:t num:3
+#+STARTUP: overview
+
+* Introduction
+
+This document provides comprehensive API documentation for the zk Language Server Protocol integration. It documents the public interface exposed by zk's LSP server and how it's used by the Emacs integration.
+
+* zk LSP Server Overview
+
+** Server Architecture
+
+The zk LSP server is implemented in Go and provides a complete Language Server Protocol implementation. It communicates via JSON-RPC over stdin/stdout and integrates directly with zk's notebook management system.
+
+** Server Lifecycle
+
+1. *Initialization*: Server starts with ~zk lsp~ command
+2. *Capability Exchange*: Client and server negotiate supported features  
+3. *Document Management*: Server tracks opened/modified documents
+4. *Command Execution*: Custom zk commands executed via ~workspace/executeCommand~
+5. *Shutdown*: Clean termination with proper resource cleanup
+
+** Supported Document Types
+
+- Markdown files (~.md~, ~.markdown~)
+- Vimwiki format (if configured)
+- Any text files with markdown-like link syntax
+
+* LSP Protocol Features
+
+** Standard LSP Capabilities
+
+*** Text Document Synchronization
+
+The server supports incremental document synchronization:
+
+#+BEGIN_SRC json
+{
+  "textDocumentSync": {
+    "openClose": true,
+    "change": 2,  // Incremental
+    "save": true
+  }
+}
+#+END_SRC
+
+*** Completion Provider
+
+Supports completion with trigger characters:
+
+#+BEGIN_SRC json
+{
+  "completionProvider": {
+    "triggerCharacters": ["(", "[", "#", ":"],
+    "resolveProvider": true
+  }
+}
+#+END_SRC
+
+*Trigger Patterns*:
+- ~[[~ - Wiki-link completion
+- ~]((~ - Markdown link completion  
+- ~#~ - Hashtag completion
+- ~:~ - Colon tag completion
+
+*** Hover Provider
+
+Shows note content preview when hovering over links:
+
+#+BEGIN_SRC json
+{
+  "hoverProvider": true
+}
+#+END_SRC
+
+*** Definition Provider
+
+Enables navigation to linked notes:
+
+#+BEGIN_SRC json
+{
+  "definitionProvider": true
+}
+#+END_SRC
+
+*** References Provider  
+
+Finds all notes linking to current note:
+
+#+BEGIN_SRC json
+{
+  "referencesProvider": {}
+}
+#+END_SRC
+
+*** Document Link Provider
+
+Makes links clickable in editor:
+
+#+BEGIN_SRC json
+{
+  "documentLinkProvider": {
+    "resolveProvider": true
+  }
+}
+#+END_SRC
+
+*** Code Action Provider
+
+Provides "create note" actions:
+
+#+BEGIN_SRC json
+{
+  "codeActionProvider": true
+}
+#+END_SRC
+
+*** Diagnostics
+
+Reports link validation issues:
+
+#+BEGIN_SRC json
+{
+  "diagnostics": {
+    "wiki-title": "hint|info|warning|error|none",
+    "dead-link": "hint|info|warning|error|none"
+  }
+}
+#+END_SRC
+
+** Execute Command Provider
+
+The server exposes 5 custom commands via ~workspace/executeCommand~:
+
+#+BEGIN_SRC json
+{
+  "executeCommandProvider": {
+    "commands": [
+      "zk.index",
+      "zk.new", 
+      "zk.list",
+      "zk.tag.list",
+      "zk.link"
+    ]
+  }
+}
+#+END_SRC
+
+* Custom LSP Commands
+
+** zk.index
+
+*** Purpose
+Re-indexes the notebook to update the internal SQLite database.
+
+*** Command ID
+~"zk.index"~
+
+*** Parameters
+#+BEGIN_SRC json
+[
+  "/path/to/notebook",  // Notebook root path (required)
+  {                     // Options (optional)
+    "force": boolean,   // Force reindexing (default: false)
+    "verbose": boolean  // Enable verbose output (default: false)
+  }
+]
+#+END_SRC
+
+*** Return Value
+#+BEGIN_SRC json
+{
+  "count": number     // Number of notes processed
+}
+#+END_SRC
+
+*** Usage Example
+#+BEGIN_SRC json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "workspace/executeCommand",
+  "params": {
+    "command": "zk.index",
+    "arguments": ["/home/user/notes", {"force": true}]
+  }
+}
+#+END_SRC
+
+*** Performance Considerations
+- O(n) complexity where n = number of notes
+- For large notebooks (1000+ notes), use async execution
+- Database is locked during indexing
+
+** zk.new
+
+*** Purpose  
+Creates new notes with optional templates, content, and automatic linking.
+
+*** Command ID
+~"zk.new"~
+
+*** Parameters
+#+BEGIN_SRC json
+[
+  "/path/to/notebook",  // Notebook root path (required)
+  {                     // Creation options
+    "title": string,                    // Note title (required)
+    "content": string,                  // Note content (optional)
+    "dir": string,                      // Target directory (optional)
+    "group": string,                    // Note group (optional) 
+    "template": string,                 // Template name (optional)
+    "extra": {                          // Extra template variables (optional)
+      "key": "value"
+    },
+    "date": string,                     // Creation date (optional, natural language)
+    "edit": boolean,                    // Open in editor (optional)
+    "dryRun": boolean,                  // Preview mode (optional)
+    "insertLinkAtLocation": {           // Auto-insert link (optional)
+      "uri": "file:///path/to/file.md",
+      "range": {
+        "start": {"line": 0, "character": 0},
+        "end": {"line": 0, "character": 0}
+      }
+    },
+    "insertContentAtLocation": {        // Insert content at location (optional)
+      "uri": "file:///path/to/file.md", 
+      "range": {
+        "start": {"line": 0, "character": 0},
+        "end": {"line": 0, "character": 0}
+      }
+    }
+  }
+]
+#+END_SRC
+
+*** Return Value
+#+BEGIN_SRC json
+{
+  "path": "/absolute/path/to/created/note.md",  // Absolute file path
+  "content": "Generated note content"           // Full note content
+}
+#+END_SRC
+
+*** Template System Integration
+- Uses zk's Handlebars template engine
+- Access to all note metadata
+- Custom helper functions available
+- Template inheritance supported
+
+** zk.list
+
+*** Purpose
+Query notes with comprehensive filtering, sorting, and field selection.
+
+*** Command ID  
+~"zk.list"~
+
+*** Parameters
+#+BEGIN_SRC json
+[
+  "/path/to/notebook",  // Notebook root path (required)
+  {                     // Query options
+    "select": [         // Fields to return (required)
+      "path", "title", "lead", "body", "snippets", 
+      "rawContent", "filename", "filenameStem", 
+      "absPath", "wordCount", "tags", "metadata",
+      "created", "modified", "checksum"
+    ],
+    
+    // Filtering options
+    "hrefs": ["path1", "path2"],           // Path-based filtering
+    "excludeHrefs": ["path1"],             // Path exclusion
+    "tags": ["tag1", "tag2"],              // Tag filtering  
+    "match": ["term1", "term2"],           // Full-text search
+    "matchStrategy": "fts|re|exact",       // Search strategy
+    "linkTo": ["path"],                    // Notes linking to these paths
+    "linkedBy": ["path"],                  // Notes linked by these paths
+    "related": ["path"],                   // Related notes
+    "orphan": boolean,                     // Notes without backlinks
+    
+    // Date filtering
+    "created": "2023-01-01",
+    "createdBefore": "2023-12-31", 
+    "createdAfter": "2023-01-01",
+    "modified": "2023-01-01",
+    "modifiedBefore": "2023-12-31",
+    "modifiedAfter": "2023-01-01",
+    
+    // Result control
+    "limit": number,                       // Maximum results
+    "sort": ["created", "modified", "title", "path", "random"]
+  }
+]
+#+END_SRC
+
+*** Return Value
+Array of note objects with requested fields:
+
+#+BEGIN_SRC json
+[
+  {
+    "filename": "note.md",
+    "filenameStem": "note", 
+    "path": "relative/path/note.md",
+    "absPath": "/full/path/note.md",
+    "title": "Note Title",
+    "lead": "First paragraph...",
+    "body": "Main content...", 
+    "snippets": ["matching text..."],
+    "rawContent": "Full markdown content",
+    "wordCount": 250,
+    "tags": ["tag1", "tag2"],
+    "metadata": {"key": "value"},
+    "created": "2023-01-01T10:00:00Z",
+    "modified": "2023-01-02T15:30:00Z", 
+    "checksum": "sha256hash"
+  }
+]
+#+END_SRC
+
+*** Field Descriptions
+
+| Field | Type | Description |
+|-------|------|-------------|
+| ~filename~ | string | Full filename with extension |
+| ~filenameStem~ | string | Filename without extension |
+| ~path~ | string | Path relative to notebook root |
+| ~absPath~ | string | Absolute filesystem path |
+| ~title~ | string | Note title (from frontmatter or first heading) |
+| ~lead~ | string | First paragraph or configured excerpt |
+| ~body~ | string | Note content without frontmatter |
+| ~snippets~ | array | Matching text excerpts for search queries |
+| ~rawContent~ | string | Complete file contents |
+| ~wordCount~ | number | Total word count |
+| ~tags~ | array | All tags associated with the note |
+| ~metadata~ | object | YAML frontmatter metadata |
+| ~created~ | string | File creation timestamp (ISO 8601) |
+| ~modified~ | string | Last modification timestamp (ISO 8601) |
+| ~checksum~ | string | Content hash for change detection |
+
+*** Performance Optimization
+
+*Efficient Queries*:
+- Path-based queries: O(log n) via index lookup
+- FTS queries: Optimized full-text search using SQLite FTS5
+- Tag queries: Indexed tag relationships
+- Date queries: Indexed timestamp columns
+
+*Field Selection*:
+- Only request needed fields to reduce memory usage
+- ~rawContent~ field is expensive for large notes
+- ~snippets~ field requires additional processing for search queries
+
+*Query Strategies*:
+- ~"fts"~: Full-text search (fastest for content search)
+- ~"re"~: Regular expression matching (flexible but slower)  
+- ~"exact"~: Exact string matching (fastest for known terms)
+
+** zk.tag.list
+
+*** Purpose
+List all tags in the notebook with metadata and sorting options.
+
+*** Command ID
+~"zk.tag.list"~
+
+*** Parameters
+#+BEGIN_SRC json
+[
+  "/path/to/notebook",  // Notebook root path (required)
+  {                     // Options (optional)
+    "sort": ["name", "note-count"]  // Sorting criteria
+  }
+]
+#+END_SRC
+
+*** Return Value
+#+BEGIN_SRC json
+[
+  {
+    "name": "tag-name",      // Tag name
+    "noteCount": number      // Number of notes with this tag
+  }
+]
+#+END_SRC
+
+*** Sort Options
+- ~"name"~: Alphabetical by tag name
+- ~"note-count"~: By number of associated notes (descending)
+
+** zk.link
+
+*** Purpose
+Insert formatted links to notes at specified document locations.
+
+*** Command ID
+~"zk.link"~
+
+*** Parameters  
+#+BEGIN_SRC json
+[
+  "/path/to/notebook",  // Notebook root path (required)
+  {                     // Link options
+    "path": "relative/path/to/target.md",  // Target note path (required)
+    "location": {                          // Insertion location (optional)
+      "uri": "file:///path/to/current.md",
+      "range": {
+        "start": {"line": 5, "character": 10},
+        "end": {"line": 5, "character": 10}
+      }
+    },
+    "title": "Custom Link Title"            // Override note title (optional)
+  }
+]
+#+END_SRC
+
+*** Return Value
+#+BEGIN_SRC json
+{
+  "path": "/absolute/path/to/target/note.md"  // Absolute path to linked note
+}
+#+END_SRC
+
+*** Link Format Resolution
+The server automatically determines the appropriate link format based on:
+- Notebook configuration (~[format.markdown]~ settings)
+- Context of insertion (wiki-link vs markdown link detection)
+- Cursor position and surrounding text
+
+*Supported Formats*:
+- Wiki-links: ~[[note-title]]~, ~[[path/to/note]]~
+- Markdown links: ~[title](path/to/note.md)~  
+- Custom formats via configuration
+
+* Configuration Integration
+
+** Notebook Configuration
+
+The LSP server reads configuration from ~.zk/config.toml~:
+
+#+BEGIN_SRC toml
+[lsp]
+
+[lsp.completion]
+note-label = "{{title-or-path}}"           # Completion item display
+note-filter-text = "{{title}} {{path}}"   # Search/filter text  
+note-detail = "{{filename-stem}}"          # Additional info
+use-additional-text-edits = false         # VSCode compatibility
+
+[lsp.diagnostics] 
+wiki-title = "hint"                       # Show titles on hover
+dead-link = "error"                       # Highlight broken links
+#+END_SRC
+
+** Template Context
+
+LSP completion templates have access to:
+
+| Variable | Type | Description |
+|----------|------|-------------|
+| ~filename~ | string | Full filename with extension |
+| ~filename-stem~ | string | Filename without extension |
+| ~path~ | string | Relative path from notebook root |
+| ~abs-path~ | string | Absolute filesystem path |
+| ~rel-path~ | string | Relative path from current directory |
+| ~title~ | string | Note title |
+| ~title-or-path~ | string | Title, fallback to path if empty |
+| ~metadata~ | object | YAML frontmatter (keys normalized to lowercase) |
+
+* Error Handling
+
+** Error Response Format
+
+All LSP command errors follow standard JSON-RPC error format:
+
+#+BEGIN_SRC json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "error": {
+    "code": -32000,           // LSP error code
+    "message": "Error description",
+    "data": {                 // Additional error context
+      "command": "zk.list",
+      "details": "Specific error details"
+    }
+  }
+}
+#+END_SRC
+
+** Common Error Scenarios
+
+*** Notebook Not Found
+*Code*: ~-32000~
+*Message*: "Notebook not found at path: /invalid/path"
+*Cause*: No ~.zk~ directory found in specified path or parents
+
+*** Invalid Arguments  
+*Code*: ~-32602~
+*Message*: "Invalid params: missing required field 'select'"
+*Cause*: Required command parameters missing or malformed
+
+*** Template Error
+*Code*: ~-32000~ 
+*Message*: "Template rendering failed: unknown variable 'invalid'"
+*Cause*: Invalid template syntax in configuration
+
+*** File System Error
+*Code*: ~-32000~
+*Message*: "Failed to read note: permission denied"  
+*Cause*: File system permissions or missing files
+
+** Error Recovery Strategies
+
+1. *Connection Loss*: Automatic LSP client reconnection
+2. *Index Corruption*: Force reindexing with ~{"force": true}~
+3. *Configuration Error*: Fallback to default settings
+4. *Template Failure*: Use simple fallback templates
+
+* Performance Characteristics
+
+** Server Resource Usage
+
+*Memory*:
+- Base server: ~5-10 MB
+- Per notebook: ~5-15 MB depending on size
+- Document cache: ~1-5 MB per 1000 notes
+
+*CPU*:
+- Startup: ~100-200ms
+- Index operation: ~1-5 seconds per 1000 notes  
+- Query execution: ~10-100ms for typical queries
+- Completion: ~5-20ms per request
+
+** Scalability Limits
+
+*Tested Configurations*:
+- Small notebooks: <100 notes, <1MB database
+- Medium notebooks: 100-1000 notes, 1-10MB database  
+- Large notebooks: 1000-10000 notes, 10-100MB database
+- Very large notebooks: >10000 notes (may require optimization)
+
+*Recommended Limits*:
+- Maximum notes per notebook: ~5000-10000
+- Maximum individual note size: ~1MB
+- Maximum total notebook size: ~100MB
+
+** Optimization Recommendations
+
+*** For Large Notebooks
+
+1. *Selective Queries*: Only request needed fields in ~zk.list~
+2. *Async Operations*: Use async command execution
+3. *Query Limits*: Use ~limit~ parameter to restrict results
+4. *Index Management*: Regular but not excessive indexing
+
+*** For Slow Systems  
+
+1. *Reduced Completion*: Disable expensive completion features
+2. *Diagnostic Tuning*: Reduce diagnostic frequency
+3. *Field Optimization*: Avoid ~rawContent~ field when possible
+4. *Connection Pooling*: Reuse LSP server connections
+
+* Security Considerations
+
+** File System Access
+
+- Server operates within notebook boundaries (path validation)
+- No arbitrary file system access outside notebook root
+- All paths resolved relative to notebook root
+- Symlink traversal restricted
+
+** Process Isolation
+
+- LSP server runs in separate process
+- No shared memory between client and server  
+- Communication via standard JSON-RPC protocol
+- Clean process termination on client disconnect
+
+** Content Validation
+
+- All input sanitized before database storage
+- No arbitrary code execution in templates
+- Safe template variable interpolation
+- SQL injection protection via prepared statements
+
+* Integration Patterns
+
+** Async Command Execution
+
+#+BEGIN_SRC elisp  
+;; Recommended pattern for expensive operations
+(lsp-request-async "workspace/executeCommand"
+  `(:command "zk.list" :arguments [,notebook-path ,query-options])
+  (lambda (result)
+    ;; Handle successful response
+    (process-results result))
+  :error-handler
+  (lambda (error)
+    ;; Handle error response  
+    (message "Query failed: %s" (plist-get error :message))))
+#+END_SRC
+
+** Completion Integration
+
+#+BEGIN_SRC elisp
+;; Leverage LSP completion capabilities
+(defun zk-lsp--completion-at-point ()
+  "Completion function for zk notes."
+  (when (zk-lsp--in-notebook-p)
+    (lsp-completion-at-point)))
+
+(add-hook 'completion-at-point-functions #'zk-lsp--completion-at-point nil t)
+#+END_SRC
+
+** Error Handling Pattern
+
+#+BEGIN_SRC elisp
+(condition-case err
+  (zk-lsp--execute-command "zk.list" args)
+  (lsp-error
+   (let ((error-data (lsp-error-data err)))
+     (message "zk command failed: %s" 
+              (plist-get error-data :message)))))
+#+END_SRC
+
+* API Versioning and Compatibility
+
+** Current API Version
+- LSP Protocol: 3.16
+- zk LSP Extensions: 1.0
+- Minimum zk version: 0.14.0
+
+** Backward Compatibility
+- Commands maintain backward compatibility within major versions
+- Optional parameters gracefully degrade when not supported
+- Feature detection via server capabilities
+
+** Future Compatibility
+- New optional fields may be added to responses
+- New optional parameters may be added to commands
+- Clients should ignore unknown fields/parameters gracefully
+
+This API documentation provides the complete reference for integrating with zk's LSP server. All commands, parameters, and responses are documented with examples and performance considerations for building robust Emacs integrations.

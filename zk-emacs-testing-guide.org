@@ -1,0 +1,609 @@
+#+TITLE: zk-lsp Testing Documentation
+#+AUTHOR: zk-emacs
+#+DATE: [2025-01-25]
+#+OPTIONS: toc:t num:3
+#+STARTUP: overview
+
+* Introduction
+
+This document provides comprehensive documentation for the zk-lsp test suite, including test structure, execution methods, and guidelines for adding new tests.
+
+* Test Framework Overview
+
+** ERT (Emacs Regression Testing)
+
+The test suite uses Emacs's built-in ERT framework, which provides:
+
+- Test definition with ~ert-deftest~
+- Assertion functions (~should~, ~should-not~, ~should-error~)
+- Test discovery and execution
+- Mocking capabilities with ~cl-letf~
+- Test fixtures and setup/teardown
+
+** Test Structure
+
+#+BEGIN_SRC elisp
+(ert-deftest test-name ()
+  "Test description."
+  ;; Setup
+  (let ((test-data "value"))
+    ;; Execution and assertions
+    (should (equal (function-to-test test-data) expected-result))))
+#+END_SRC
+
+* Test Categories
+
+** Utility Function Tests
+
+Tests for internal helper functions:
+
+*** test-zk-lsp--server-present-p
+*Purpose*: Verify zk executable detection
+*Coverage*: ~zk-lsp--server-present-p~
+
+#+BEGIN_SRC elisp
+(ert-deftest test-zk-lsp--server-present-p ()
+  "Test server presence detection."
+  (if (executable-find "zk")
+      (should (zk-lsp--server-present-p))
+    (should-not (zk-lsp--server-present-p))))
+#+END_SRC
+
+*Logic*:
+- Check if zk is in PATH using ~executable-find~
+- Assert function returns appropriate boolean
+- Handles both cases (zk present/absent)
+
+*** test-zk-lsp--notebook-root-found
+*Purpose*: Test notebook root detection
+*Coverage*: ~zk-lsp--notebook-root~
+
+#+BEGIN_SRC elisp
+(test-zk-with-temp-notebook
+ (should (string= (zk-lsp--notebook-root) test-zk-notebook-path)))
+#+END_SRC
+
+*Setup*:
+- Creates temporary notebook with .zk directory
+- Sets ~default-directory~ to notebook path  
+- Verifies function returns correct path
+
+*** test-zk-lsp--current-notebook-error
+*Purpose*: Test error handling when not in notebook
+*Coverage*: Error conditions
+
+#+BEGIN_SRC elisp
+(let ((default-directory "/tmp"))
+  (should-error (zk-lsp--current-notebook)))
+#+END_SRC
+
+*Verification*:
+- Changes to directory without .zk
+- Asserts function signals error
+- Tests defensive programming
+
+** Customization Tests
+
+*** test-zk-customization-variables
+*Purpose*: Verify customization variables are properly defined
+*Coverage*: ~defcustom~ declarations
+
+#+BEGIN_SRC elisp
+(should (listp zk-lsp-server-command))
+(should (member "zk" zk-lsp-server-command))
+(should (booleanp zk-auto-index-after-save))
+#+END_SRC
+
+*Checks*:
+- Variable types match specifications
+- Default values are sensible
+- Required elements are present
+
+** LSP Client Registration Tests
+
+*** test-zk-lsp-client-registered  
+*Purpose*: Verify LSP client is registered with lsp-mode
+*Coverage*: ~lsp-register-client~ call
+
+#+BEGIN_SRC elisp
+(should (assq 'zk-lsp lsp-clients))
+#+END_SRC
+
+*Validation*:
+- Client ID exists in lsp-mode registry
+- Registration completed successfully
+- Client available for activation
+
+*** test-zk-lsp-activation
+*Purpose*: Test LSP client activation logic
+*Coverage*: Activation function behavior
+
+#+BEGIN_SRC elisp
+;; Test activation for markdown file in notebook
+(should (funcall (lsp--client-activation-fn 
+                 (gethash 'zk-lsp lsp-clients))
+                test-md-file))
+#+END_SRC
+
+*Scenarios*:
+- Markdown file in notebook (should activate)
+- Non-markdown file (should not activate)  
+- Markdown file outside notebook (should not activate)
+
+** Command Construction Tests
+
+*** test-zk-lsp-command-construction
+*Purpose*: Test LSP command building utilities
+*Coverage*: ~zk-lsp--execute-command~
+
+#+BEGIN_SRC elisp
+(cl-letf (((symbol-function 'lsp-request) 
+          (lambda (method params)
+            (should (string= method "workspace/executeCommand"))
+            (should (plist-get params :command))
+            (should (plist-get params :arguments)))))
+  (zk-lsp--execute-command "test.command" '((:arg "value"))))
+#+END_SRC
+
+*Mocking Strategy*:
+- Mock ~lsp-request~ to capture parameters
+- Verify correct method and parameter structure
+- Test command and argument formatting
+
+** Interactive Command Tests
+
+*** test-zk-index-interactive
+*Purpose*: Test zk-index with different prefix arguments
+*Coverage*: Interactive command behavior
+
+#+BEGIN_SRC elisp
+;; Test without prefix argument  
+(let ((current-prefix-arg nil))
+  (zk-index))
+
+;; Test with single prefix (force)
+(let ((current-prefix-arg '(4)))
+  (zk-index current-prefix-arg))
+#+END_SRC
+
+*Prefix Argument Handling*:
+- No prefix: standard indexing
+- C-u (4): force indexing  
+- C-u C-u (16): verbose indexing
+
+*** test-zk-new-interactive
+*Purpose*: Test note creation command
+*Coverage*: ~zk-new~ function
+
+#+BEGIN_SRC elisp
+(cl-letf (((symbol-function 'lsp-request-async)
+          (lambda (method params callback &optional error-callback)
+            (let ((args (aref (plist-get params :arguments) 1)))
+              (should (string= (plist-get args :title) "Test Note")))
+            (funcall callback '(:path "/tmp/test-note.md")))))
+  (zk-new "Test Note"))
+#+END_SRC
+
+*Mock Chain*:
+- Mock LSP async request
+- Verify command parameters
+- Mock success callback
+- Test file opening
+
+** Keymap Tests
+
+*** test-zk-lsp-command-map
+*Purpose*: Verify keymap construction  
+*Coverage*: Key binding definitions
+
+#+BEGIN_SRC elisp
+(should (keymapp zk-lsp-command-map))
+(should (eq (lookup-key zk-lsp-command-map (kbd "i")) 'zk-index))
+#+END_SRC
+
+*Validation*:
+- Keymap object created properly
+- All expected keys bound correctly
+- Functions are properly referenced
+
+*** test-zk-lsp-keybinding-setup
+*Purpose*: Test keybinding installation in buffers
+*Coverage*: ~zk-lsp--setup-keybindings~
+
+#+BEGIN_SRC elisp
+(with-temp-buffer
+  (markdown-mode)
+  (zk-lsp--setup-keybindings)
+  (should (eq (lookup-key (current-local-map) (kbd "C-c l z"))
+             zk-lsp-command-map)))
+#+END_SRC
+
+*Buffer Setup*:
+- Create temporary buffer with markdown-mode
+- Apply keybinding setup
+- Verify local keymap contains our bindings
+
+* Test Fixtures and Utilities
+
+** Temporary Notebook Creation
+
+#+BEGIN_SRC elisp
+(defun test-zk-create-notebook ()
+  "Create a temporary zk notebook for testing."
+  (when (file-exists-p test-zk-notebook-path)
+    (delete-directory test-zk-notebook-path t))
+  (make-directory test-zk-notebook-path t)
+  (make-directory (expand-file-name ".zk" test-zk-notebook-path))
+  ;; Create config and test files
+  ...)
+#+END_SRC
+
+*Features*:
+- Clean slate for each test run
+- Proper zk notebook structure (.zk directory)
+- Sample configuration files
+- Test note data
+
+** Test Data
+
+#+BEGIN_SRC elisp
+(defvar test-zk-notes-data
+  '((:path "note1.md" :title "First Note" :content "# First Note\n\n...")
+    (:path "note2.md" :title "Second Note" :content "# Second Note\n\n...")
+    (:path "dir/note3.md" :title "Third Note" :content "# Third Note\n\n..."))
+  "Test note data for creating fixtures.")
+#+END_SRC
+
+*Structure*:
+- Multiple test notes with different characteristics
+- Notes in subdirectories  
+- Cross-references between notes
+- Various content patterns
+
+** Test Execution Macro
+
+#+BEGIN_SRC elisp
+(defmacro test-zk-with-temp-notebook (&rest body)
+  "Execute BODY with a temporary zk notebook."
+  `(test-zk-with-notebook (lambda () ,@body)))
+#+END_SRC
+
+*Benefits*:
+- Consistent test environment setup
+- Automatic cleanup with ~unwind-protect~
+- Simplified test writing
+- Proper directory context
+
+* Mocking Strategies
+
+** LSP Function Mocking
+
+#+BEGIN_SRC elisp
+(cl-letf (((symbol-function 'lsp-workspaces) (lambda () '(mock-workspace)))
+          ((symbol-function 'lsp-request-async)
+           (lambda (method params callback &optional error-callback)
+             ;; Verify parameters and invoke callback
+             (funcall callback mock-response))))
+  ;; Test code here
+  )
+#+END_SRC
+
+*Patterns*:
+- Mock LSP server availability
+- Capture and verify request parameters
+- Provide controlled responses
+- Test both success and error scenarios
+
+** File System Mocking
+
+#+BEGIN_SRC elisp
+(cl-letf (((symbol-function 'find-file) 
+          (lambda (path) 
+            (should (string= path expected-path))))
+          ((symbol-function 'executable-find)
+           (lambda (cmd) nil)))
+  ;; Test code
+  )
+#+END_SRC
+
+*Use Cases*:
+- Test file operations without side effects
+- Verify correct paths are used
+- Simulate missing dependencies
+- Control environment conditions
+
+** Completion System Mocking
+
+#+BEGIN_SRC elisp
+(cl-letf (((symbol-function 'completing-read)
+           (lambda (prompt candidates &optional predicate require-match)
+             (caar candidates))))  ; Return first candidate
+  ;; Test completion behavior
+  )
+#+END_SRC
+
+*Benefits*:
+- Deterministic completion behavior
+- Test completion candidate generation
+- Verify user interface calls
+- Simulate user choices
+
+* Running Tests
+
+** Individual Test Execution
+
+#+BEGIN_SRC elisp
+;; Run single test
+(ert-run-tests-interactively "test-zk-lsp--server-present-p")
+
+;; Run test group  
+(ert-run-tests-interactively "test-zk")
+#+END_SRC
+
+** Batch Execution
+
+#+BEGIN_SRC bash
+# Run all tests in batch mode
+emacs -batch -l ert -l test-zk-lsp.el -f ert-run-tests-batch-and-exit
+#+END_SRC
+
+** Interactive Test Runner
+
+#+BEGIN_SRC elisp
+(defun test-zk-lsp-run-all-tests ()
+  "Run all zk-lsp tests and display results."
+  (interactive)
+  (ert-run-tests-batch-and-exit "test-zk"))
+#+END_SRC
+
+*Usage*: ~M-x test-zk-lsp-run-all-tests~
+
+* Test Coverage Analysis
+
+** Function Coverage
+
+| Function | Test Coverage | Notes |
+|----------|---------------|-------|
+| ~zk-lsp--server-present-p~ | ✓ Complete | Both present/absent cases |
+| ~zk-lsp--notebook-root~ | ✓ Complete | Found/not found scenarios |
+| ~zk-lsp--current-notebook~ | ✓ Complete | Success and error cases |
+| ~zk-lsp--execute-command~ | ✓ Mocked | Parameter verification |
+| ~zk-index~ | ✓ Complete | All prefix arg combinations |
+| ~zk-new~ | ✓ Basic | Core functionality tested |
+| ~zk-list~ | ⚠ Partial | Needs completion testing |
+| ~zk-tag-list~ | ⚠ Partial | Needs response parsing |
+| ~zk-link~ | ⚠ Partial | Needs link insertion testing |
+
+** Feature Coverage
+
+- ✅ LSP client registration
+- ✅ Notebook detection  
+- ✅ Customization variables
+- ✅ Keymap construction
+- ✅ Buffer setup
+- ✅ Error handling
+- ⚠ LSP server communication (mocked)
+- ⚠ Real integration testing
+
+** Edge Case Coverage
+
+- ✅ Missing zk executable
+- ✅ No notebook directory
+- ✅ Invalid parameters
+- ✅ Various prefix arguments
+- ⚠ Network/server failures
+- ⚠ Large notebook performance
+
+* Adding New Tests
+
+** Test Naming Convention
+
+#+BEGIN_SRC elisp
+;; Function tests: test-function-name
+(ert-deftest test-zk-new-function ()
+  "Test description.")
+
+;; Feature tests: test-feature-description  
+(ert-deftest test-zk-lsp-integration-feature ()
+  "Test description.")
+
+;; Edge case tests: test-edge-case-description
+(ert-deftest test-zk-lsp-error-handling-edge-case ()
+  "Test description.")
+#+END_SRC
+
+** Test Documentation
+
+Each test should include:
+
+1. *Purpose*: What functionality is being tested
+2. *Setup*: Required test fixtures or mocks
+3. *Execution*: What calls are made
+4. *Assertions*: What results are verified
+5. *Cleanup*: Any required teardown
+
+#+BEGIN_SRC elisp
+(ert-deftest test-new-feature ()
+  "Test new feature functionality.
+  
+  Purpose: Verify new feature works correctly
+  Setup: Mock LSP server and create test notebook
+  Execution: Call feature function with test data  
+  Assertions: Verify expected behavior
+  Cleanup: Handled by test-zk-with-temp-notebook"
+  ;; Test implementation
+  )
+#+END_SRC
+
+** Mock Guidelines
+
+1. *Minimal Mocking*: Only mock external dependencies
+2. *Verification*: Assert correct parameters passed to mocked functions
+3. *Response Simulation*: Provide realistic mock responses
+4. *Error Scenarios*: Test both success and failure paths
+
+#+BEGIN_SRC elisp
+;; Good: Mock external LSP call
+(cl-letf (((symbol-function 'lsp-request-async)
+           (lambda (method params callback)
+             (should (string= method expected-method))
+             (funcall callback expected-response))))
+  ;; Test code
+  )
+
+;; Bad: Mock internal function being tested
+;; (Don't mock the function you're testing)
+#+END_SRC
+
+* Performance Testing
+
+** Benchmark Tests
+
+#+BEGIN_SRC elisp
+(ert-deftest test-zk-lsp-performance ()
+  "Basic performance tests for core functions."
+  (let ((start-time (current-time)))
+    (dotimes (_ 100)
+      (function-to-test))
+    (let ((elapsed (float-time (time-subtract (current-time) start-time))))
+      (should (< elapsed acceptable-time)))))
+#+END_SRC
+
+** Memory Usage Tests
+
+#+BEGIN_SRC elisp
+(ert-deftest test-zk-lsp-memory-usage ()
+  "Test memory usage with large datasets."
+  (let ((large-dataset (make-large-test-data 1000)))
+    ;; Test that function handles large data efficiently
+    (should (function-handles-large-data large-dataset))))
+#+END_SRC
+
+* Continuous Integration
+
+## Test Automation
+
+#+BEGIN_SRC bash
+#!/bin/bash
+# test-runner.sh
+
+set -e
+
+echo "Running zk-lsp test suite..."
+
+# Check dependencies
+if ! command -v zk &> /dev/null; then
+    echo "Warning: zk not found in PATH"
+fi
+
+# Run tests
+emacs -batch \
+  -l ert \
+  -l zk-lsp.el \
+  -l test-zk-lsp.el \
+  -f test-zk-lsp-run-all-tests
+
+echo "All tests passed!"
+#+END_SRC
+
+## GitHub Actions Integration
+
+#+BEGIN_SRC yaml
+# .github/workflows/test.yml
+name: Tests
+
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        emacs-version: [29.1, 30.1]
+    
+    steps:
+    - uses: actions/checkout@v3
+    - name: Set up Emacs
+      uses: purcell/setup-emacs@master
+      with:
+        version: ${{ matrix.emacs-version }}
+    - name: Install zk
+      run: |
+        # Install zk from releases or package manager
+        curl -L https://github.com/zk-org/zk/releases/download/v0.14.1/zk-linux-amd64.tar.gz | tar xz
+        sudo mv zk /usr/local/bin/
+    - name: Run tests
+      run: |
+        emacs -batch -l ert -l zk-lsp.el -l test-zk-lsp.el -f ert-run-tests-batch-and-exit
+#+END_SRC
+
+* Troubleshooting Tests
+
+## Common Test Failures
+
+*** "zk not found in PATH"
+*Cause*: Missing zk executable
+*Solution*: Install zk or skip tests that require it
+
+#+BEGIN_SRC elisp
+(ert-deftest test-requiring-zk ()
+  "Test that requires zk executable."
+  (skip-unless (executable-find "zk"))
+  ;; Test code
+  )
+#+END_SRC
+
+*** "Temporary notebook creation failed"
+*Cause*: File system permissions or cleanup issues
+*Solution*: Check permissions, ensure cleanup runs
+
+*** "LSP mock not working"
+*Cause*: lsp-mode not loaded or function signatures changed
+*Solution*: Verify lsp-mode version, update mocks
+
+## Debug Techniques
+
+*** Enable Test Debugging
+#+BEGIN_SRC elisp
+(setq ert-batch-backtrace-right-margin 120)
+(setq ert-batch-print-level nil)
+(setq ert-batch-print-length nil)
+#+END_SRC
+
+*** Add Debug Output
+#+BEGIN_SRC elisp
+(ert-deftest test-with-debug ()
+  "Test with debug output."
+  (let ((debug-on-error t))
+    (message "Debug: Testing function with %s" test-data)
+    (should (function-to-test test-data))))
+#+END_SRC
+
+*** Temporary Files Inspection
+#+BEGIN_SRC elisp
+;; Don't clean up temporary files for inspection
+(let ((test-zk-notebook-path "/tmp/debug-notebook"))
+  (test-zk-create-notebook)
+  ;; Run failing test
+  ;; Inspect /tmp/debug-notebook manually
+  )
+#+END_SRC
+
+* Best Practices
+
+## Test Writing Guidelines
+
+1. *One Concept Per Test*: Each test should verify one specific behavior
+2. *Descriptive Names*: Test names should clearly indicate what's being tested  
+3. *Complete Coverage*: Test both success and failure scenarios
+4. *Independent Tests*: Tests should not depend on each other
+5. *Fast Execution*: Keep tests fast by using mocks for expensive operations
+
+## Test Organization
+
+1. *Group Related Tests*: Use consistent naming prefixes
+2. *Document Complex Tests*: Add comments explaining non-obvious test logic
+3. *Regular Review*: Update tests when functionality changes
+4. *Coverage Monitoring*: Track which functions need more test coverage
+
+This comprehensive testing guide ensures the zk-lsp package is thoroughly tested, maintainable, and reliable across different environments and use cases.
